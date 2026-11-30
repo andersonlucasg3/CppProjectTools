@@ -162,7 +162,22 @@ public class WindowsCompiler(string InClangPath, string InLinkPath) : ACppCompil
             // MSVC. clang-cl rejects "/flto" (it reads it as an input file: -flto is the clang spelling)
             // and ignores both "/O3" and "-O3" as unused arguments, which would leave Release at the
             // default -O0, so optimization uses /O2 (the clang-cl MSVC-form equivalent of its -O3).
-            ECompileConfiguration.Release => ["-flto", "/O2", "/DNDEBUG"],
+            //
+            // Release uses ThinLTO instead of full LTO. Full LTO (-flto) makes lld-link 22.1.3 trap
+            // inside the merged-module pipeline of clean Release builds, on a different pass each
+            // time (ScalarEvolution on Engine.dll, SLP-vectorizer on Application.dll,
+            // ConstraintElimination on SocietySim.exe, loop-vectorize on stb): exception 0x80000003,
+            // no diagnostic. It hit 2/7 wave5 gate package builds and 1/15 clean Game builds of the
+            // release-stability matrix. Re-linking the exact same objects only traps under machine
+            // load (3/100 links) and not when idle (0/80), and the linked image differs on every run,
+            // so it is a latent LLVM bug: retries, build order and lld options cannot make full LTO
+            // deterministic. ThinLTO keeps link-time optimization (per-module import + optimize
+            // pipeline, the parallel LTO mode lld-link supports): 0 crashes in 15/15 clean Game
+            // builds and 100/100 re-links under the same load that crashes full LTO 3/100, with the
+            // same GlobeSpike fps (1868 vs 1864, noise) and faster builds (31.4 s vs 38.6 s per clean
+            // Game build). The measured fallback, if ThinLTO ever shows the same trap, is /O2 only:
+            // 1871 fps and 29.7 s per clean Game build.
+            ECompileConfiguration.Release => ["-flto=thin", "/O2", "/DNDEBUG"],
             _ => throw new ArgumentOutOfRangeException(nameof(InConfiguration), InConfiguration, null)
         };
     }
