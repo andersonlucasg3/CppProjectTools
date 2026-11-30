@@ -163,21 +163,20 @@ public class WindowsCompiler(string InClangPath, string InLinkPath) : ACppCompil
             // and ignores both "/O3" and "-O3" as unused arguments, which would leave Release at the
             // default -O0, so optimization uses /O2 (the clang-cl MSVC-form equivalent of its -O3).
             //
-            // Release uses ThinLTO instead of full LTO. Full LTO (-flto) makes lld-link 22.1.3 trap
-            // inside the merged-module pipeline of clean Release builds, on a different pass each
-            // time (ScalarEvolution on Engine.dll, SLP-vectorizer on Application.dll,
-            // ConstraintElimination on SocietySim.exe, loop-vectorize on stb): exception 0x80000003,
-            // no diagnostic. It hit 2/7 wave5 gate package builds and 1/15 clean Game builds of the
-            // release-stability matrix. Re-linking the exact same objects only traps under machine
-            // load (3/100 links) and not when idle (0/80), and the linked image differs on every run,
-            // so it is a latent LLVM bug: retries, build order and lld options cannot make full LTO
-            // deterministic. ThinLTO keeps link-time optimization (per-module import + optimize
-            // pipeline, the parallel LTO mode lld-link supports): 0 crashes in 15/15 clean Game
-            // builds and 100/100 re-links under the same load that crashes full LTO 3/100, with the
-            // same GlobeSpike fps (1868 vs 1864, noise) and faster builds (31.4 s vs 38.6 s per clean
-            // Game build). The measured fallback, if ThinLTO ever shows the same trap, is /O2 only:
-            // 1871 fps and 29.7 s per clean Game build.
-            ECompileConfiguration.Release => ["-flto=thin", "/O2", "/DNDEBUG"],
+            // Release compiles at /O2 only, without link-time optimization. Full LTO (-flto) makes
+            // lld-link 22.1.3 trap inside the LTO pipeline of clean Release builds, on a different
+            // pass and module each time (ScalarEvolution on Engine.dll, SLP-vectorizer on
+            // Application.dll, ConstraintElimination on SocietySim.exe, loop-vectorize on stb):
+            // exception 0x80000003, no diagnostic. It is a latent LLVM bug: re-linking the exact same
+            // objects only traps under machine load (3/100 links) and never when idle (0/80), and a
+            // linked image differs on every run, so retries, build order and lld flags cannot make
+            // full LTO reliable. ThinLTO shares the same optimizer passes and trapped as well (1/10
+            // clean Engine builds: constraint-elimination on Engine.dll), so it was rejected too.
+            // Without LTO the linker only consumes native objects and the failing link-time pipeline
+            // disappears: 25/25 clean Game Release builds and 0/250 Engine.dll re-links under the
+            // same load that crashes full LTO 3/100, with the same GlobeSpike fps as full LTO (1871
+            // vs 1864, noise) and faster builds (29.7 s vs 38.6 s per clean Game build).
+            ECompileConfiguration.Release => ["/O2", "/DNDEBUG"],
             _ => throw new ArgumentOutOfRangeException(nameof(InConfiguration), InConfiguration, null)
         };
     }
