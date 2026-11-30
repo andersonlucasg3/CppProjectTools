@@ -193,7 +193,10 @@ public partial class VisualStudioToolchain : AClangToolchain
         return File.Exists(OutVSWherePath);
     }
 
-    [GeneratedRegex("file:\\s+([a-zA-Z0-9:\\s+\\\\.\\/\\(\\)_]+)")]
+    // /showIncludes prints one "Note: including file: <absolute path>" line per header. The path runs to
+    // the end of the line and may contain spaces, hyphens and Unicode, so instead of an allow-list of
+    // characters we only exclude what a Windows file name cannot contain (< > " | ? * and line breaks).
+    [GeneratedRegex(@"file:\s+([^<>""|?*\r\n]+)")]
     private static partial Regex GetHeaderRegex();
 }
 
