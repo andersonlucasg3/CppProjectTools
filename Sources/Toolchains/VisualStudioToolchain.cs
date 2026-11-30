@@ -140,7 +140,11 @@ public partial class VisualStudioToolchain : AClangToolchain
     {
         List<string> CompilerDefinitions = [];
 
-        CompilerDefinitions.Add($"{InModule.Name.ToUpper()}_API=__declspec(dllexport)");
+        // a static library is not a DLL boundary: its own symbols are not exported and its consumers do
+        // not import them, so the class/function macros stay empty on both sides
+        CompilerDefinitions.Add(InModule.BinaryType is EModuleBinaryType.StaticLibrary
+            ? $"{InModule.Name.ToUpper()}_API="
+            : $"{InModule.Name.ToUpper()}_API=__declspec(dllexport)");
 
         AModuleDefinition[] Dependencies = [
             .. InModule.GetDependencies(ETargetPlatform.Any),
@@ -149,7 +153,9 @@ public partial class VisualStudioToolchain : AClangToolchain
 
         foreach (AModuleDefinition Dependency in Dependencies)
         {
-            CompilerDefinitions.Add($"{Dependency.Name.ToUpper()}_API=__declspec(dllimport)");
+            CompilerDefinitions.Add(Dependency.BinaryType is EModuleBinaryType.StaticLibrary
+                ? $"{Dependency.Name.ToUpper()}_API="
+                : $"{Dependency.Name.ToUpper()}_API=__declspec(dllimport)");
         }
 
         return [.. CompilerDefinitions];

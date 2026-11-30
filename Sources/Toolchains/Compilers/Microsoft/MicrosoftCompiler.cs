@@ -1,6 +1,9 @@
+using System.Runtime.InteropServices;
 using ProjectTools.Compilation;
 using ProjectTools.Extensions;
 using ProjectTools.IO;
+using ProjectTools.Platforms;
+using ProjectTools.Processes;
 using ProjectTools.Projects;
 
 namespace ProjectTools.Toolchains.Compilers.Windows;
@@ -9,6 +12,11 @@ public class WindowsCompiler(string InClangPath, string InLinkPath) : ACppCompil
 {
     private readonly string _clangPath = InClangPath;
     private readonly string _linkPath = InLinkPath;
+
+    // queried once per process; null means the query failed and was already reported to the console
+    private readonly Lazy<string?> _compilerResourceDirectory = new(() => ResolveCompilerResourceDirectory(InClangPath));
+
+    private int _bReportedMissingCompilerRuntimeLibrary;
 
     public override string[] GetCompileCommandLine(CompileCommandInfo InCompileCommandInfo)
     {
@@ -31,6 +39,12 @@ public class WindowsCompiler(string InClangPath, string InLinkPath) : ACppCompil
 
     public override string[] GetLinkCommandLine(LinkCommandInfo InLinkCommandInfo)
     {
+        // a static library is not linked: the object files are archived in llvm-lib (/lib) mode
+        if (InLinkCommandInfo.Module.BinaryType is EModuleBinaryType.StaticLibrary)
+        {
+            return GetStaticLibraryLinkCommandLine(InLinkCommandInfo);
+        }
+
         List<string> CommandLine = [
             _linkPath,
             .. InLinkCommandInfo.ObjectFiles.Select(ObjectFile => ObjectFile.PlatformPath),
@@ -38,6 +52,7 @@ public class WindowsCompiler(string InClangPath, string InLinkPath) : ACppCompil
             $"/OUT:{InLinkCommandInfo.LinkedFile.PlatformPath}",
             .. InLinkCommandInfo.LinkWithLibraries.Select(LinkLibrary => $"/defaultlib:{LinkLibrary}"),
             .. GetLinkerOptimizationArguments(InLinkCommandInfo.Configuration, InLinkCommandInfo.LinkedFile),
+            .. GetCompilerRuntimeLibraryArguments(InLinkCommandInfo.Arch),
         ];
 
         if (InLinkCommandInfo.LibrarySearchPaths.Length > 0)
@@ -55,6 +70,87 @@ public class WindowsCompiler(string InClangPath, string InLinkPath) : ACppCompil
         }
 
         return [.. CommandLine];
+    }
+
+    // In /lib mode lld-link archives the module's own object files. /lib must be the first argument:
+    // anywhere else lld-link warns, ignores it and tries to link an executable. /DLL, /DEBUG, /PDB and
+    // /defaultlib do not exist in this mode (/DEBUG is even read as an input file). Dependencies are
+    // deliberately not inputs: they are resolved when the final .dll/.exe links this .lib.
+    private string[] GetStaticLibraryLinkCommandLine(LinkCommandInfo InLinkCommandInfo)
+    {
+        return [
+            _linkPath,
+            "/lib",
+            $"/OUT:{InLinkCommandInfo.LinkedFile.PlatformPath}",
+            .. InLinkCommandInfo.ObjectFiles.Select(ObjectFile => ObjectFile.PlatformPath),
+        ];
+    }
+
+    // clang-cl lowers some operations (for example __int128 division/modulo) to compiler-rt calls such
+    // as __udivti3/__umodti3. lld-link is invoked directly, so unlike the clang-cl driver it does not
+    // know the matching clang_rt.builtins archive, and the final image link has to add it explicitly.
+    private string[] GetCompilerRuntimeLibraryArguments(ETargetArch InArch)
+    {
+        string? ResourceDirectory = _compilerResourceDirectory.Value;
+        string? ArchitectureName = GetCompilerRuntimeArchitectureName(InArch);
+
+        if (string.IsNullOrEmpty(ResourceDirectory) || string.IsNullOrEmpty(ArchitectureName))
+        {
+            return [];
+        }
+
+        string RuntimeLibraryPath = Path.Combine(
+            ResourceDirectory,
+            "lib",
+            "windows",
+            $"clang_rt.builtins-{ArchitectureName}.lib");
+
+        if (!File.Exists(RuntimeLibraryPath))
+        {
+            // report it once: every linked module would print the same thing otherwise
+            if (Interlocked.Exchange(ref _bReportedMissingCompilerRuntimeLibrary, 1) == 0)
+            {
+                Console.WriteLine($"WARNING: compiler runtime library not found: {RuntimeLibraryPath}. Links that use compiler-generated builtins (for example 128-bit integer division) will fail with undefined symbols.");
+            }
+
+            return [];
+        }
+
+        return [RuntimeLibraryPath];
+    }
+
+    private static string? GetCompilerRuntimeArchitectureName(ETargetArch InArch)
+    {
+        return InArch switch
+        {
+            ETargetArch.x64 => "x86_64",
+            ETargetArch.Arm64 => "arm64",
+            // -Arch is optional and defaults to x64, so Any means "the architecture hosting the build"
+            ETargetArch.Any => RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.X64 => "x86_64",
+                Architecture.Arm64 => "arm64",
+                Architecture.X86 => "i386",
+                _ => null,
+            },
+            _ => null,
+        };
+    }
+
+    private static string? ResolveCompilerResourceDirectory(string InClangPath)
+    {
+        ProcessResult Result = ProcessExecutorExtension.Run([InClangPath, "-print-resource-dir"]);
+
+        string ResourceDirectory = Result.StandardOutput.Trim();
+
+        if (!Result.bSuccess || string.IsNullOrEmpty(ResourceDirectory))
+        {
+            Console.WriteLine($"WARNING: could not query the compiler resource directory from {InClangPath} (exit code {Result.ExitCode}): {Result.StandardError.Trim()}. Compiler runtime builtins will not be linked.");
+
+            return null;
+        }
+
+        return ResourceDirectory;
     }
 
     private static string[] GetCompilerOptimizationArguments(ECompileConfiguration InConfiguration)
@@ -82,8 +178,8 @@ public class WindowsCompiler(string InClangPath, string InLinkPath) : ACppCompil
         return InBinaryType switch
         {
             EModuleBinaryType.Application => "",
-            EModuleBinaryType.StaticLibrary => throw new NotSupportedException($"{InBinaryType}"),
             EModuleBinaryType.DynamicLibrary => "/DLL",
+            EModuleBinaryType.StaticLibrary => throw new InvalidOperationException($"{InBinaryType} is archived by GetStaticLibraryLinkCommandLine"),
             EModuleBinaryType.ShaderLibrary => throw new ShaderLibraryNotSupportedOnPlatformException(InBinaryType),
             _ => throw new ArgumentOutOfRangeException(nameof(InBinaryType), InBinaryType, null),
         };
