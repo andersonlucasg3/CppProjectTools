@@ -172,7 +172,11 @@ public class WindowsCompiler(string InClangPath, string InLinkPath) : ACppCompil
         return InConfiguration switch
         {
             ECompileConfiguration.Debug => ["/DEBUG", $"/PDB:{InLinkedFile.ChangeExtension("pdb").PlatformPath}"],
-            ECompileConfiguration.Release => [], // maybe in the future?
+            // lld-link folds identical functions by default (ICF). The reflection exact indexes compare
+            // the raw member-pointer representation (Class.h, SMemberKey), so folding collapses two
+            // distinct functions with the same body into one address and a lookup can return the wrong
+            // metadata. The engine relies on distinct addresses, so Release links with ICF off.
+            ECompileConfiguration.Release => ["/OPT:NOICF"],
             _ => throw new ArgumentOutOfRangeException(nameof(InConfiguration), InConfiguration, null),
         };
     }
