@@ -20,7 +20,8 @@ public class Compile : IExecutableCommand
         "[-Modules=module1,module2,...]",
         $"-Platform=[{string.Join("|", Enum.GetNames<ETargetPlatform>())}]",
         $"-Configuration=[{string.Join('|', Enum.GetNames<ECompileConfiguration>())}]",
-        $"-Arch=[{string.Join('|', Enum.GetNames<ETargetArch>())}]"
+        $"-Arch=[{string.Join('|', Enum.GetNames<ETargetArch>())}]",
+        "[-WarningsAsErrors]"
     );
 
     public readonly object _threadSafeLock = new();
@@ -154,6 +155,33 @@ public class Compile : IExecutableCommand
         });
 
         ChecksumStorage.Shared.SaveChecksums(TargetPlatform.Platform, CompileConfiguration);
+
+        int TotalWarnings = CompileModuleInfos.Sum(Info => Info.WarningCount);
+        int TotalErrors = CompileModuleInfos.Sum(Info => Info.ErrorCount);
+
+        // per-module counts are printed here, after every module finished and sorted by name, so two
+        // identical builds produce the same summary regardless of the order the parallel tasks finished
+        foreach (CompileModuleInfo Info in CompileModuleInfos.OrderBy(Info => Info.ModuleName, StringComparer.Ordinal))
+        {
+            if (Info.WarningCount == 0 && Info.ErrorCount == 0) continue;
+
+            Console.WriteLine($"[{Info.ModuleName}] warnings={Info.WarningCount} errors={Info.ErrorCount}");
+        }
+
+        // opt-in gate: the build keeps succeeding with warnings by default, but CI can demand a clean run
+        bool bWarningsAsErrors = Arguments.ContainsKey("WarningsAsErrors");
+        if (bWarningsAsErrors && TotalWarnings > 0)
+        {
+            bSuccess = false;
+
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine($"ERROR: {TotalWarnings} warning(s) treated as errors (-WarningsAsErrors)");
+            Console.ResetColor();
+        }
+
+        BuildDiagnostics.WriteLog(Project.Name, TargetPlatform.Name, CompileConfiguration.ToString(), CompileModuleInfos, bWarningsAsErrors);
+
+        Console.WriteLine($"Project {Project.Name}: warnings={TotalWarnings} errors={TotalErrors}");
 
         if (bSuccess)
         {

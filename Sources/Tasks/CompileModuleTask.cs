@@ -48,6 +48,10 @@ public class CompileModuleTask(object InThreadSafeLock, CompileModuleInfo InInfo
             
             ProcessResult CompileResult = InTargetPlatform.Toolchain.Compile(InAction.CompileCommandInfo);
 
+            // a successful clang-cl compile still reports warnings on stderr, and a failed one reports
+            // its errors there; both streams are published instead of being discarded with the result
+            List<DiagnosticLine> ActionDiagnostics = BuildDiagnostics.Parse(CompileResult);
+
             if (CompileResult.bSuccess)
             {
                 ChecksumStorage.Shared.CompilationSuccess(InAction, InTargetPlatform.Toolchain);
@@ -57,22 +61,34 @@ public class CompileModuleTask(object InThreadSafeLock, CompileModuleInfo InInfo
                 ChecksumStorage.Shared.CompilationFailed(InAction);
                 
                 bCompilationSuccessful = false;
+
+                // keep a failure visible even when the compiler produced no line in the diagnostic
+                // format (failed to start, crashed, unparsable driver error)
+                if (!ActionDiagnostics.Any(Line => Line.bIsError))
+                {
+                    ActionDiagnostics.Add(new DiagnosticLine()
+                    {
+                        Text = $"compiler exited with code {CompileResult.ExitCode} without an error diagnostic",
+                        bIsError = true,
+                    });
+                }
             }
 
             lock (InThreadSafeLock)
             {
-                if (CompileResult.bSuccess)
+                InInfo.Diagnostics.Add(new CompileActionDiagnostics()
                 {
-                    Console.ForegroundColor = ConsoleColor.Green;
-                    Console.WriteLine($"Compile [{++Index}/{CompileActionCount}] [{InInfo.ModuleName}]: {InAction.SourceFile.Name}");
-                }
-                else
-                {
-                    Console.ForegroundColor = ConsoleColor.Red;
-                    Console.WriteLine($"Compile [{++Index}/{CompileActionCount}] [{InInfo.ModuleName}]: {InAction.SourceFile.Name}{Environment.NewLine}{CompileResult.StandardError}");
-                }
+                    SourceRelativePath = InAction.SourceFile.RelativePath,
+                    Lines = ActionDiagnostics,
+                });
+                InInfo.WarningCount += BuildDiagnostics.CountWarnings(ActionDiagnostics);
+                InInfo.ErrorCount += BuildDiagnostics.CountErrors(ActionDiagnostics);
 
+                Console.ForegroundColor = CompileResult.bSuccess ? ConsoleColor.Green : ConsoleColor.Red;
+                Console.WriteLine($"Compile [{++Index}/{CompileActionCount}] [{InInfo.ModuleName}]: {InAction.SourceFile.Name}");
                 Console.ResetColor();
+
+                BuildDiagnostics.PrintToConsole(InInfo.ModuleName, ActionDiagnostics);
             }
         });
 

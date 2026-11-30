@@ -34,6 +34,7 @@ param(
     [switch] $Clean,
     [switch] $Recompile,
     [switch] $Relink,
+    [switch] $WarningsAsErrors,
     [switch] $PrintCompileCommands,
     [switch] $PrintLinkCommands,
     [switch] $ProjectToolsOnly,
@@ -77,6 +78,7 @@ AddArgument ([ref]$Arguments) "Modules" $Modules
 AddArgument ([ref]$Arguments) "Platform" $Platform
 AddArgument ([ref]$Arguments) "Configuration" $Configuration
 AddSwitch ([ref]$Arguments) "Recompile" $Recompile
+AddSwitch ([ref]$Arguments) "WarningsAsErrors" $WarningsAsErrors
 AddSwitch ([ref]$Arguments) "PrintCompileCommands" $PrintCompileCommands
 AddSwitch ([ref]$Arguments) "PrintLinkCommands" $PrintLinkCommands
 

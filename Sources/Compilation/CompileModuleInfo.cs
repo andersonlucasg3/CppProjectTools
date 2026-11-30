@@ -30,4 +30,10 @@ public class CompileModuleInfo(AModuleDefinition InModule, ISourceCollection InS
     public ECompilationResult CompileResult = ECompilationResult.Waiting;
     public ELinkageResult LinkResult = ELinkageResult.Waiting;
     public CompileAction[] CompileActions = [];
+
+    // diagnostics of every compile action, written under the compile thread-safe lock; the counts are
+    // accumulated there as well so the project summary and the persisted build log agree
+    public readonly List<CompileActionDiagnostics> Diagnostics = [];
+    public int WarningCount;
+    public int ErrorCount;
 }
