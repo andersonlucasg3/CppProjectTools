@@ -172,11 +172,10 @@ public class WindowsCompiler(string InClangPath, string InLinkPath) : ACppCompil
         return InConfiguration switch
         {
             ECompileConfiguration.Debug => ["/DEBUG", $"/PDB:{InLinkedFile.ChangeExtension("pdb").PlatformPath}"],
-            // lld-link folds identical functions by default (ICF). The reflection exact indexes compare
-            // the raw member-pointer representation (Class.h, SMemberKey), so folding collapses two
-            // distinct functions with the same body into one address and a lookup can return the wrong
-            // metadata. The engine relies on distinct addresses, so Release links with ICF off.
-            ECompileConfiguration.Release => ["/OPT:NOICF"],
+            // Release keeps the linker defaults, which include ICF: lld-link folds identical functions.
+            // Reflection no longer needs that off, because FUNCTION_IMPL puts every reflected
+            // definition in its own section (Engine/Sources/Core/Sources/Object/Class.h).
+            ECompileConfiguration.Release => [],
             _ => throw new ArgumentOutOfRangeException(nameof(InConfiguration), InConfiguration, null),
         };
     }
