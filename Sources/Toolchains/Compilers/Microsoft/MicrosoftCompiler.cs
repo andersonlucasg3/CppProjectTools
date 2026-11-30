@@ -158,7 +158,11 @@ public class WindowsCompiler(string InClangPath, string InLinkPath) : ACppCompil
         return InConfiguration switch
         {
             ECompileConfiguration.Debug => ["/DDEBUG", "/Zi"],
-            ECompileConfiguration.Release => ["/flto", "/O3", "/DNDEBUG"],
+            // The Windows toolchain always compiles with clang-cl and links with lld-link, never stock
+            // MSVC. clang-cl rejects "/flto" (it reads it as an input file: -flto is the clang spelling)
+            // and ignores both "/O3" and "-O3" as unused arguments, which would leave Release at the
+            // default -O0, so optimization uses /O2 (the clang-cl MSVC-form equivalent of its -O3).
+            ECompileConfiguration.Release => ["-flto", "/O2", "/DNDEBUG"],
             _ => throw new ArgumentOutOfRangeException(nameof(InConfiguration), InConfiguration, null)
         };
     }
