@@ -21,6 +21,11 @@ public static class ProjectFinder
 
     public static void CreateAndCompileProject(DirectoryReference InProjectRootDirectory, string InProjectName)
     {
+        // the definitions are already loaded in this process: the Package command resolves the
+        // packaged product before compiling and then reuses the Compile command, which also asks
+        // for this setup - compiling the definitions a second time would duplicate the project types
+        if (_loadedProjectsByName.Count > 0) return;
+
         DirectoryReference IntermediateBinariesDirectory = InProjectRootDirectory.Combine("Intermediate", "CSharpBinaries");
         DirectoryReference IntermediateProjectsDirectory = InProjectRootDirectory.Combine("Intermediate", "Projects");
 
@@ -126,6 +131,31 @@ public static class ProjectFinder
         Project.Configure(_projectNameSourceMap[Project.GetType().Name].Directory);
 
         return Project;
+    }
+
+    // resolves the -Project argument of the Package command: the project name, the product name
+    // declared by its package or one of the package aliases - the definitions decide, not the tool
+    public static AProjectDefinition FindProjectOrPackage(string InProjectName)
+    {
+        if (_loadedProjectsByName.TryGetValue(InProjectName, out AProjectDefinition? ProjectByName))
+        {
+            ProjectByName.Configure(_projectNameSourceMap[ProjectByName.GetType().Name].Directory);
+
+            return ProjectByName;
+        }
+
+        foreach (AProjectDefinition Project in _loadedProjectsByName.Values)
+        {
+            // the package declaration is static project data, so no Configure is needed to read it
+            PackageDefinition? Package = Project.Package;
+            if (Package is null || !Package.MatchesName(InProjectName)) continue;
+
+            Project.Configure(_projectNameSourceMap[Project.GetType().Name].Directory);
+
+            return Project;
+        }
+
+        throw new ProjectNotFoundException($"Missing project or packaged product {InProjectName}");
     }
 }
 

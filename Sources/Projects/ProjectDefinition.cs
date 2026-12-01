@@ -21,6 +21,10 @@ public abstract class AProjectDefinition : ADefinition
     public DirectoryReference RootDirectory => _rootDirectory!;
     public DirectoryReference ModulesDirectory => _modulesDirectory!;
 
+    // projects that can be distributed declare their package here (see PackageDefinition); the
+    // Package command refuses projects without one, so packaging stays the project's decision
+    public virtual PackageDefinition? Package => null;
+
     public IReadOnlyDictionary<string, AModuleDefinition> GetModules(ETargetPlatform InTargetPlatform)
     {
         if (!_modulesPerPlatform.TryGetValue(InTargetPlatform, out Dictionary<string, AModuleDefinition>? ModuleMap))
