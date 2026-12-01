@@ -5,6 +5,8 @@ namespace ProjectTools.Tasks;
 
 public class CopyResourcesTask(AModuleDefinition InModule)
 {
+    private const int BufferSize = 64 * 1024;
+
     public void Copy()
     {
         if (InModule.CopyResourcesDirectories.Count == 0) return; // if nothing to do, just do nothing
@@ -27,10 +29,7 @@ public class CopyResourcesTask(AModuleDefinition InModule)
             {
                 FileReference DestinationFile = SourceFile.FullPath.Replace(Directory.FullPath, DestinationDirectory.FullPath);
 
-                FileInfo SourceFileInfo = SourceFile.GetInfo();
-                FileInfo DestinationFileInfo = DestinationFile.GetInfo();
-
-                if (!DestinationFile.bExists || SourceFileInfo.Length != DestinationFileInfo.Length)
+                if (ShouldCopy(SourceFile, DestinationFile))
                 {
                     CopyActions.Add(new(SourceFile, DestinationFile));
                 }
@@ -47,6 +46,37 @@ public class CopyResourcesTask(AModuleDefinition InModule)
             {
                 CopyAction.Execute();
             }
+        }
+    }
+
+    private static bool ShouldCopy(FileReference InSourceFile, FileReference InDestinationFile)
+    {
+        if (!InDestinationFile.bExists) return true;
+
+        if (InSourceFile.GetInfo().Length != InDestinationFile.GetInfo().Length) return true;
+
+        // same byte length says nothing about the content: compare the bytes, so an edit that
+        // keeps the size (a YAML digit, a regenerated fixture) does not stay stale in Binaries
+        return !HaveSameContent(InSourceFile, InDestinationFile);
+    }
+
+    private static bool HaveSameContent(FileReference InSourceFile, FileReference InDestinationFile)
+    {
+        byte[] SourceBuffer = new byte[BufferSize];
+        byte[] DestinationBuffer = new byte[BufferSize];
+
+        using FileStream SourceStream = File.OpenRead(InSourceFile.PlatformPath);
+        using FileStream DestinationStream = File.OpenRead(InDestinationFile.PlatformPath);
+
+        while (true)
+        {
+            int SourceRead = SourceStream.ReadAtLeast(SourceBuffer, 1, false);
+            int DestinationRead = DestinationStream.ReadAtLeast(DestinationBuffer, 1, false);
+
+            if (SourceRead != DestinationRead) return false;
+            if (SourceRead == 0) return true;
+
+            if (!SourceBuffer.AsSpan(0, SourceRead).SequenceEqual(DestinationBuffer.AsSpan(0, DestinationRead))) return false;
         }
     }
 
