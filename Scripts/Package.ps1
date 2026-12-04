@@ -61,6 +61,6 @@ AddSwitch ([ref]$Arguments) "Recompile" $Recompile
 
 Write-Host "Location: $(Get-Location)"
 
-& "$(Get-Location)/Binaries/DotNet/ProjectTools/ProjectTools" $Arguments
+InvokeProjectTools $Arguments
 
 Exit $LASTEXITCODE

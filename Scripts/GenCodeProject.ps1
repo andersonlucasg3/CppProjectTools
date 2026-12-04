@@ -59,6 +59,6 @@ AddArgument ([ref]$Arguments) "Platform" $Platform
 AddArgument ([ref]$Arguments) "Configuration" $Configuration
 AddSwitch ([ref]$Arguments) "DisableMT" $DisableMT
 
-& "$(Get-Location)/Binaries/DotNet/ProjectTools/ProjectTools" $Arguments
+InvokeProjectTools $Arguments
 
 Exit $LASTEXITCODE

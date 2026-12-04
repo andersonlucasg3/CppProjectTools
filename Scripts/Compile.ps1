@@ -84,6 +84,6 @@ AddSwitch ([ref]$Arguments) "PrintLinkCommands" $PrintLinkCommands
 
 Write-Host "Location: $(Get-Location)"
 
-& "$(Get-Location)/Binaries/DotNet/ProjectTools/ProjectTools" $Arguments
+InvokeProjectTools $Arguments
 
 Exit $LASTEXITCODE

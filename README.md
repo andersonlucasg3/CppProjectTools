@@ -14,7 +14,11 @@ partir dessas definições.
 | `Package` | `Project`, `Platform`, `Configuration`, `Arch` (opcional), `Publish` (opcional), `Recompile` (opcional) | compila e distribui o projeto empacotado |
 
 Os scripts em `Scripts/` são forwarders finos: publicam o ProjectTools em
-`./Binaries/DotNet/ProjectTools` e chamam o comando com os argumentos montados. Exemplo:
+`./Binaries/DotNet/ProjectTools` e chamam o comando com os argumentos montados. A chamada é
+feita com `dotnet ./Binaries/DotNet/ProjectTools/ProjectTools.dll` (o apphost nativo
+`ProjectTools.exe` só é usado quando `dotnet` não está no PATH), o que evita a falha do
+apphost dentro de workspaces restritos, onde o `dotnet publish` interno do ProjectFinder
+quebra com `MSB1025`/`UnauthorizedAccessException` ao criar o temp do MSBuild. Exemplo:
 
 ```powershell
 pwsh Scripts/Compile.ps1 -Project Game -Platform Windows -Configuration Release -Recompile
